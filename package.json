@@ -1,0 +1,65 @@
+{
+  "name": "timekeeper",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Calm, breath-synced countdown timer & ambient noise video generator powered by Node.js and FFmpeg, with YouTube SEO metadata output.",
+  "license": "GPL-3.0-or-later",
+  "author": {
+    "name": "Jagan Ganesh",
+    "url": "https://github.com/jaganganesh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaganganesh/timekeeper.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jaganganesh/timekeeper/issues"
+  },
+  "homepage": "https://github.com/jaganganesh/timekeeper#readme",
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/jaganganesh"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "ffmpeg",
+    "countdown-timer",
+    "breathwork",
+    "brown-noise",
+    "white-noise",
+    "black-noise",
+    "ambient",
+    "youtube-automation",
+    "cli",
+    "nodejs"
+  ],
+  "scripts": {
+    "generate": "node ./scripts/generate.js",
+    "format": "prettier --write \"**/*.{js,mjs,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{js,mjs,json,md,yml,yaml}\"",
+    "lint": "oxlint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run format:check && npm run lint && npm test",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^15.5.0",
+    "oxlint": "^0.16.0",
+    "prettier": "^3.5.3",
+    "vitest": "^3.1.0"
+  },
+  "lint-staged": {
+    "*.{js,mjs}": [
+      "oxlint",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  }
+}
