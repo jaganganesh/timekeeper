@@ -10,6 +10,7 @@ import {
   USE_CASE_PRESETS,
 } from './configuration.js';
 import { createTimerPackage } from './modules/timerModule.js';
+import { GRADIENT_STYLES } from './services/videoService.js';
 import { getBreathCycleSeconds, parseDurationToSeconds } from './utils/timeUtil.js';
 
 const INT_RE = /^-?\d+$/;
@@ -22,6 +23,7 @@ const CLI_OPTIONS = {
   seconds: { type: 'string', short: 's' },
   audio: { type: 'string', short: 'a' },
   breath: { type: 'string', short: 'b' },
+  gradient: { type: 'string', short: 'g' },
   'use-case': { type: 'string', short: 'u' },
   'color-start': { type: 'string' },
   'color-end': { type: 'string' },
@@ -107,7 +109,7 @@ export const formatHelpText = () =>
     '',
     'Usage:',
     '  node index.js --duration 25m [options]',
-    '  node index.js --hours 1 --minutes 30 --audio brown --breath coherent',
+    '  node index.js --hours 1 --minutes 30 --audio brown --breath coherent --gradient radial',
     '',
     'Duration (provide --duration OR --hours/--minutes/--seconds):',
     '  -d, --duration <val>     Total seconds or shorthand (e.g. 25m, 1h30m, 45s, 1500)',
@@ -118,6 +120,7 @@ export const formatHelpText = () =>
     'Presets & Styling:',
     `  -a, --audio <id>         Audio profile (default: ${DEFAULT_CONFIG.timer.audioProfile})`,
     `  -b, --breath <id>        Breath pattern (default: ${DEFAULT_CONFIG.timer.breathPattern})`,
+    `  -g, --gradient <style>   Gradient style: ${Object.keys(GRADIENT_STYLES).join(', ')} (default: vertical)`,
     `  -u, --use-case <id>      YouTube SEO preset (default: ${DEFAULT_CONFIG.timer.useCase})`,
     `      --color-start <hex>  Gradient start color (default: ${DEFAULT_CONFIG.timer.colorStart})`,
     `      --color-end <hex>    Gradient end color (default: ${DEFAULT_CONFIG.timer.colorEnd})`,
@@ -148,7 +151,7 @@ export const formatHelpText = () =>
     '      --skip-metadata      Render .mp4 only without .metadata.txt',
     '      --dry-run            Validate inputs and print planned output paths',
     '      --json               Emit machine-readable JSON result to stdout',
-    '  -l, --list-presets       List all audio, breath, and use-case presets',
+    '  -l, --list-presets       List all audio, breath, gradient, and use-case presets',
     '  -h, --help               Show this help message',
   ].join('\n');
 
@@ -162,6 +165,11 @@ export const formatPresetsText = () => {
   for (const pattern of Object.values(BREATH_PATTERNS)) {
     const cycle = getBreathCycleSeconds(pattern);
     lines.push(`  ${pattern.id.padEnd(10)} ${pattern.label} (${cycle}s) — ${pattern.description}`);
+  }
+
+  lines.push('', 'Gradient Styles (--gradient):');
+  for (const style of Object.keys(GRADIENT_STYLES)) {
+    lines.push(`  ${style}`);
   }
 
   lines.push('', 'Use-Case Presets (--use-case):');
@@ -211,6 +219,7 @@ export const parseCliArgs = (argv = []) => {
   const request = {
     audioProfileId: values.audio,
     breathPatternId: values.breath,
+    gradientStyle: values.gradient !== undefined ? values.gradient.trim().toLowerCase() : undefined,
     useCaseId: values['use-case'],
     colorStart: values['color-start'],
     colorEnd: values['color-end'],
@@ -335,6 +344,9 @@ export const runCli = async (
         : `Timer package created (${result.durationHuman})`,
       `  Slug:     ${result.slug}`,
     ];
+    if (result.gradientStyle) {
+      lines.push(`  Gradient: ${result.gradientStyle}`);
+    }
     if (result.videoPath) {
       lines.push(`  Video:    ${result.videoPath}`);
     }

@@ -3,12 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTimerPackage, normalizeTimerRequest } from '../modules/timerModule.js';
 
 describe('timerModule', () => {
-  it('normalizes duration from hours/minutes/seconds or totalSeconds and builds paired paths', () => {
+  it('normalizes duration, gradientStyle, and builds paired paths', () => {
     const fromParts = normalizeTimerRequest({
       hours: 1,
       minutes: 30,
       audioProfileId: 'black',
       breathPatternId: 'relax',
+      gradientStyle: 'radial',
       useCaseId: 'sleep',
       outputDir: 'resources/output',
     });
@@ -16,6 +17,7 @@ describe('timerModule', () => {
     expect(fromParts.totalSeconds).toBe(5400);
     expect(fromParts.durationCompact).toBe('1h-30m');
     expect(fromParts.durationHuman).toBe('1 Hour 30 Minutes');
+    expect(fromParts.gradientStyle).toBe('radial');
     expect(fromParts.slug).toBe('1h-30m-black-relax-sleep');
     expect(fromParts.videoPath.endsWith(`${path.sep}1h-30m-black-relax-sleep.mp4`)).toBe(true);
     expect(
@@ -24,10 +26,11 @@ describe('timerModule', () => {
 
     const fromSeconds = normalizeTimerRequest({ totalSeconds: 1500, customSlug: 'Deep Sprint' });
     expect(fromSeconds.totalSeconds).toBe(1500);
+    expect(fromSeconds.gradientStyle).toBe('vertical');
     expect(fromSeconds.slug).toBe('deep-sprint');
   });
 
-  it('rejects missing duration, invalid presets, invalid font weight, or skipping both outputs', () => {
+  it('rejects missing duration, invalid presets, invalid gradientStyle, or skipping both outputs', () => {
     expect(() => normalizeTimerRequest(null)).toThrow(/must be an object/);
     expect(() => normalizeTimerRequest({})).toThrow(/Duration is required/);
     expect(() => normalizeTimerRequest({ totalSeconds: 0 })).toThrow(/positive integer/);
@@ -37,6 +40,9 @@ describe('timerModule', () => {
     );
     expect(() => normalizeTimerRequest({ totalSeconds: 60, breathPatternId: 'invalid' })).toThrow(
       /Unknown breathPatternId/,
+    );
+    expect(() => normalizeTimerRequest({ totalSeconds: 60, gradientStyle: 'invalid' })).toThrow(
+      /Unknown gradientStyle/,
     );
     expect(() => normalizeTimerRequest({ totalSeconds: 60, useCaseId: 'invalid' })).toThrow(
       /Unknown useCaseId/,
@@ -53,7 +59,7 @@ describe('timerModule', () => {
     const metaMock = vi.fn();
 
     const result = await createTimerPackage(
-      { minutes: 25, dryRun: true },
+      { minutes: 25, gradientStyle: 'diagonal', dryRun: true },
       {
         checkFfmpegAvailableImpl: checkMock,
         renderTimerVideoImpl: renderMock,
@@ -63,6 +69,7 @@ describe('timerModule', () => {
 
     expect(result.dryRun).toBe(true);
     expect(result.totalSeconds).toBe(1500);
+    expect(result.gradientStyle).toBe('diagonal');
     expect(result.videoPath).toContain('.mp4');
     expect(result.metadataPath).toContain('.metadata.txt');
     expect(checkMock).not.toHaveBeenCalled();
@@ -94,7 +101,7 @@ describe('timerModule', () => {
     ).rejects.toThrow(/Custom font file not found/);
   });
 
-  it('orchestrates FFmpeg check, video render, and metadata generation end-to-end', async () => {
+  it('orchestrates FFmpeg check, video render with gradientStyle, and metadata generation end-to-end', async () => {
     const checkMock = vi.fn().mockResolvedValue({
       available: true,
       binary: 'ffmpeg',
@@ -105,6 +112,7 @@ describe('timerModule', () => {
       fontPath: path.resolve('resources/fonts/inter-600.ttf'),
       textColor: '#F8FAFC',
       cycleSeconds: 8,
+      gradientStyle: 'radial',
     });
     const metaMock = vi.fn().mockResolvedValue({
       metadataPath: path.resolve('resources/output/25m-brown-coherent-focus.metadata.txt'),
@@ -113,7 +121,13 @@ describe('timerModule', () => {
     });
 
     const result = await createTimerPackage(
-      { minutes: 25, audioProfileId: 'brown', breathPatternId: 'coherent', useCaseId: 'focus' },
+      {
+        minutes: 25,
+        audioProfileId: 'brown',
+        breathPatternId: 'coherent',
+        gradientStyle: 'radial',
+        useCaseId: 'focus',
+      },
       {
         checkFfmpegAvailableImpl: checkMock,
         renderTimerVideoImpl: renderMock,
@@ -122,9 +136,10 @@ describe('timerModule', () => {
     );
 
     expect(checkMock).toHaveBeenCalledTimes(1);
-    expect(renderMock).toHaveBeenCalledTimes(1);
+    expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ gradientStyle: 'radial' }));
     expect(metaMock).toHaveBeenCalledTimes(1);
     expect(result.dryRun).toBe(false);
+    expect(result.gradientStyle).toBe('radial');
     expect(result.ffmpegVersion).toBe('ffmpeg version 7.1');
     expect(result.videoPath).toContain('25m-brown-coherent-focus.mp4');
     expect(result.metadataPath).toContain('25m-brown-coherent-focus.metadata.txt');

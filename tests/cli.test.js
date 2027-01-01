@@ -36,7 +36,7 @@ describe('CLI (index.js)', () => {
     expect(() => parseDurationFlag('0m')).toThrow(/greater than 0/);
   });
 
-  it('parses CLI flags cleanly including hours/minutes/seconds and --metadata-only alias', () => {
+  it('parses CLI flags cleanly including --gradient, hours/minutes/seconds, and --metadata-only', () => {
     const parsed = parseCliArgs([
       '--duration',
       '25m',
@@ -44,6 +44,8 @@ describe('CLI (index.js)', () => {
       'pink',
       '--breath',
       'box',
+      '--gradient',
+      'RADIAL',
       '--use-case',
       'pomodoro',
       '--fps',
@@ -60,6 +62,7 @@ describe('CLI (index.js)', () => {
       totalSeconds: 1500,
       audioProfileId: 'pink',
       breathPatternId: 'box',
+      gradientStyle: 'radial',
       useCaseId: 'pomodoro',
       fps: 24,
       volume: 0.8,
@@ -90,10 +93,13 @@ describe('CLI (index.js)', () => {
   it('formats help, presets, and ASCII progress bar cleanly', () => {
     expect(formatHelpText()).toContain('Timekeeper');
     expect(formatHelpText()).toContain('--duration');
+    expect(formatHelpText()).toContain('--gradient');
 
     const presets = formatPresetsText();
     expect(presets).toContain('brown');
     expect(presets).toContain('coherent');
+    expect(presets).toContain('Gradient Styles (--gradient):');
+    expect(presets).toContain('radial');
     expect(presets).toContain('pomodoro');
 
     expect(formatProgressBar(50, 'background')).toBe('[############------------]  50.0%  Gradient');
@@ -121,6 +127,7 @@ describe('CLI (index.js)', () => {
     });
     expect(code2).toBe(0);
     expect(out2.read()).toContain('Audio Profiles');
+    expect(out2.read()).toContain('Gradient Styles');
     expect(err2.read()).toBe('');
   });
 
@@ -130,6 +137,7 @@ describe('CLI (index.js)', () => {
       slug: '10m-brown-coherent-focus',
       totalSeconds: 600,
       durationHuman: '10 Minutes',
+      gradientStyle: 'radial',
       videoPath: 'C:\\out\\10m-brown-coherent-focus.mp4',
       metadataPath: 'C:\\out\\10m-brown-coherent-focus.metadata.txt',
       elapsedMs: 1250,
@@ -143,7 +151,7 @@ describe('CLI (index.js)', () => {
 
     const ttyOut = createMemoryStream(true);
     const err = createMemoryStream();
-    const code = await runCli(['--duration', '10m'], {
+    const code = await runCli(['--duration', '10m', '--gradient', 'radial'], {
       stdout: ttyOut,
       stderr: err,
       createTimerPackageImpl: createMock,
@@ -154,6 +162,7 @@ describe('CLI (index.js)', () => {
     expect(ttyOut.read()).toContain('Gradient');
     expect(ttyOut.read()).toContain('100.0%');
     expect(ttyOut.read()).toContain('Timer package created (10 Minutes)');
+    expect(ttyOut.read()).toContain('Gradient: radial');
     expect(err.read()).toBe('');
 
     const jsonOut = createMemoryStream(true);

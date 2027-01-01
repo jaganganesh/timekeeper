@@ -16,8 +16,18 @@ import { getBreathCycleSeconds } from '../utils/timeUtil.js';
 import { buildAudioSpec } from './audioService.js';
 
 const MAX_DURATION_SECONDS = 24 * 3600;
+const END_HOLD_SECONDS = 1;
 const GRADIENT_SOURCE_WIDTH = 64;
 const GRADIENT_SOURCE_HEIGHT = 36;
+
+export const GRADIENT_STYLES = Object.freeze({
+  vertical: 'Y/H',
+  horizontal: 'X/W',
+  diagonal: '((X/W)+(Y/H))/2',
+  radial: 'min(1,sqrt(pow((X-W/2)/(W/2),2)+pow((Y-H/2)/(H/2),2)))',
+});
+
+const DEFAULT_GRADIENT_STYLE = 'vertical';
 
 const round3 = (value) => Number(value.toFixed(3));
 
@@ -35,6 +45,7 @@ export const validateVideoOptions = ({
   crf = DEFAULT_CONFIG.video.crf,
   fontSize = DEFAULT_CONFIG.timer.fontSize,
   breathPatternId = DEFAULT_CONFIG.timer.breathPattern,
+  gradientStyle = DEFAULT_GRADIENT_STYLE,
   colorStart = DEFAULT_CONFIG.timer.colorStart,
   colorEnd = DEFAULT_CONFIG.timer.colorEnd,
   textColor,
@@ -59,9 +70,15 @@ export const validateVideoOptions = ({
     throw new Error('fontSize must be an integer between 24 and 600.');
   }
 
-  const breathPattern = BREATH_PATTERNS[breathPatternId];
-  if (!breathPattern) {
+  if (typeof breathPatternId !== 'string' || !Object.hasOwn(BREATH_PATTERNS, breathPatternId)) {
     throw new Error(`Unknown breathPatternId: "${breathPatternId}".`);
+  }
+  const breathPattern = BREATH_PATTERNS[breathPatternId];
+
+  if (typeof gradientStyle !== 'string' || !Object.hasOwn(GRADIENT_STYLES, gradientStyle)) {
+    throw new Error(
+      `Unknown gradientStyle: "${gradientStyle}". Expected one of: ${Object.keys(GRADIENT_STYLES).join(', ')}.`,
+    );
   }
 
   const normalizedStart = normalizeHexColor(colorStart);
@@ -79,6 +96,7 @@ export const validateVideoOptions = ({
     crf,
     fontSize,
     breathPattern,
+    gradientStyle,
     cycleSeconds: getBreathCycleSeconds(breathPattern),
     colorStart: normalizedStart,
     colorEnd: normalizedEnd,
@@ -108,6 +126,7 @@ export const buildGradientPass1Args = ({
   colorStart = DEFAULT_CONFIG.timer.colorStart,
   colorEnd = DEFAULT_CONFIG.timer.colorEnd,
   breathPatternId = DEFAULT_CONFIG.timer.breathPattern,
+  gradientStyle = DEFAULT_GRADIENT_STYLE,
   width = DEFAULT_CONFIG.video.width,
   height = DEFAULT_CONFIG.video.height,
   fps = DEFAULT_CONFIG.video.fps,
@@ -124,6 +143,7 @@ export const buildGradientPass1Args = ({
     height,
     fps,
     breathPatternId,
+    gradientStyle,
     colorStart,
     colorEnd,
   });
@@ -131,7 +151,8 @@ export const buildGradientPass1Args = ({
   const startRgb = hexToRgb(valid.colorStart);
   const endRgb = hexToRgb(valid.colorEnd);
   const pulse = buildBreathWaveExpression(valid.breathPattern);
-  const mix = `(0.5*(${pulse})+0.5*(Y/H))`;
+  const spatial = GRADIENT_STYLES[valid.gradientStyle];
+  const mix = `(0.35*(${pulse})+0.65*(${spatial}))`;
 
   const channelExpr = (from, to) => (from === to ? `${from}` : `${from}+(${to - from})*${mix}`);
 
@@ -147,6 +168,7 @@ export const buildGradientPass1Args = ({
 
   return {
     cycleSeconds: valid.cycleSeconds,
+    gradientStyle: valid.gradientStyle,
     args: [
       '-y',
       '-f',
@@ -169,6 +191,13 @@ export const buildGradientPass1Args = ({
   };
 };
 
+const formatCenteredX = (offset) => {
+  if (offset === 0) {
+    return '(w-text_w)/2';
+  }
+  return offset > 0 ? `(w-text_w)/2+${offset}` : `(w-text_w)/2-${Math.abs(offset)}`;
+};
+
 export const buildCountdownDrawtext = ({
   totalSeconds,
   fontPath,
@@ -185,24 +214,51 @@ export const buildCountdownDrawtext = ({
   const shadow = toFfmpegHex('#000000', 0.35);
 
   const rem = `max(0\\,${totalSeconds}-floor(t))`;
-  const hoursPart = `%{eif\\:floor(${rem}/3600)\\:d\\:2}`;
-  const minsPart = `%{eif\\:mod(floor(${rem}/60)\\,60)\\:d\\:2}`;
-  const secsPart = `%{eif\\:mod(${rem}\\,60)\\:d\\:2}`;
-  const textExpr = showHours
-    ? `${hoursPart}\\:${minsPart}\\:${secsPart}`
-    : `${minsPart}\\:${secsPart}`;
+  const h1 = `%{eif\\:floor(floor(${rem}/3600)/10)\\:d\\:1}`;
+  const h2 = `%{eif\\:mod(floor(${rem}/3600)\\,10)\\:d\\:1}`;
+  const m1 = `%{eif\\:floor(mod(floor(${rem}/60)\\,60)/10)\\:d\\:1}`;
+  const m2 = `%{eif\\:mod(floor(${rem}/60)\\,10)\\:d\\:1}`;
+  const s1 = `%{eif\\:floor(mod(${rem}\\,60)/10)\\:d\\:1}`;
+  const s2 = `%{eif\\:mod(${rem}\\,10)\\:d\\:1}`;
 
-  return [
-    `drawtext=fontfile='${escapedFont}'`,
-    `text='${textExpr}'`,
-    `fontsize=${fontSize}`,
-    `fontcolor=${fg}`,
-    `shadowcolor=${shadow}`,
-    'shadowx=0',
-    'shadowy=4',
-    'x=(w-text_w)/2',
-    'y=(h-text_h)/2',
-  ].join(':');
+  const digitStep = Math.round(fontSize * 0.68);
+  const colonGap = Math.round(fontSize * 0.5);
+  const halfDigit = Math.round(digitStep / 2);
+
+  const slots = showHours
+    ? [
+        { text: h1, offset: -(halfDigit + 2 * colonGap + digitStep) },
+        { text: h2, offset: -(halfDigit + 2 * colonGap) },
+        { text: '\\:', offset: -(halfDigit + colonGap) },
+        { text: m1, offset: -halfDigit },
+        { text: m2, offset: halfDigit },
+        { text: '\\:', offset: halfDigit + colonGap },
+        { text: s1, offset: halfDigit + 2 * colonGap },
+        { text: s2, offset: halfDigit + 2 * colonGap + digitStep },
+      ]
+    : [
+        { text: m1, offset: -(colonGap + digitStep) },
+        { text: m2, offset: -colonGap },
+        { text: '\\:', offset: 0 },
+        { text: s1, offset: colonGap },
+        { text: s2, offset: colonGap + digitStep },
+      ];
+
+  return slots
+    .map(({ text, offset }) =>
+      [
+        `drawtext=fontfile='${escapedFont}'`,
+        `text='${text}'`,
+        `fontsize=${fontSize}`,
+        `fontcolor=${fg}`,
+        `shadowcolor=${shadow}`,
+        'shadowx=0',
+        'shadowy=4',
+        `x=${formatCenteredX(offset)}`,
+        'y=(h-text_h)/2',
+      ].join(':'),
+    )
+    .join(',');
 };
 
 export const buildBreathCueFilters = ({
@@ -210,6 +266,7 @@ export const buildBreathCueFilters = ({
   fontPath,
   fontSize = DEFAULT_CONFIG.timer.fontSize,
   textColor = DEFAULT_CONFIG.timer.textColor,
+  totalSeconds,
 }) => {
   const cycle = getBreathCycleSeconds(breathPattern);
   const escapedFont = escapeFfmpegFilterPath(fontPath);
@@ -235,9 +292,12 @@ export const buildBreathCueFilters = ({
   pushPhase('Exhale', breathPattern.exhaleSeconds);
   pushPhase('Hold', breathPattern.holdOutSeconds);
 
+  const endGate =
+    Number.isInteger(totalSeconds) && totalSeconds > 0 ? `lt(t\\,${totalSeconds})*` : '';
+
   return phases.map(({ label, start, end }) => {
     const escapedLabel = escapeDrawtextText(label);
-    const enable = `gte(mod(t\\,${cycle})\\,${start})*lt(mod(t\\,${cycle})\\,${end})`;
+    const enable = `${endGate}gte(mod(t\\,${cycle})\\,${start})*lt(mod(t\\,${cycle})\\,${end})`;
     return [
       `drawtext=fontfile='${escapedFont}'`,
       `text='${escapedLabel}'`,
@@ -257,6 +317,7 @@ export const buildComposePass2Args = ({
   totalSeconds,
   audioProfileId = DEFAULT_CONFIG.timer.audioProfile,
   breathPatternId = DEFAULT_CONFIG.timer.breathPattern,
+  gradientStyle = DEFAULT_GRADIENT_STYLE,
   includeEndChime = DEFAULT_CONFIG.timer.includeEndChime,
   showBreathCue = DEFAULT_CONFIG.timer.showBreathCue,
   customAudioPath = '',
@@ -291,13 +352,19 @@ export const buildComposePass2Args = ({
     crf,
     fontSize,
     breathPatternId,
+    gradientStyle,
     colorStart,
     colorEnd,
     textColor,
   });
 
+  const renderDurationSeconds = Math.min(
+    MAX_DURATION_SECONDS,
+    valid.totalSeconds + END_HOLD_SECONDS,
+  );
+
   const audioSpec = buildAudioSpec({
-    totalSeconds: valid.totalSeconds,
+    totalSeconds: renderDurationSeconds,
     audioProfileId,
     includeEndChime,
     customAudioPath,
@@ -309,7 +376,7 @@ export const buildComposePass2Args = ({
   });
 
   const videoFilters = [
-    `[0:v]trim=0:${valid.totalSeconds}`,
+    `[0:v]trim=0:${renderDurationSeconds}`,
     'setpts=PTS-STARTPTS',
     buildCountdownDrawtext({
       totalSeconds: valid.totalSeconds,
@@ -326,6 +393,7 @@ export const buildComposePass2Args = ({
         fontPath,
         fontSize: valid.fontSize,
         textColor: valid.textColor,
+        totalSeconds: valid.totalSeconds,
       }),
     );
   }
@@ -347,7 +415,7 @@ export const buildComposePass2Args = ({
     '-map',
     audioSpec.mapLabel,
     '-t',
-    String(valid.totalSeconds),
+    String(renderDurationSeconds),
     '-r',
     String(valid.fps),
     '-c:v',
@@ -374,6 +442,8 @@ export const buildComposePass2Args = ({
     audioSpec,
     textColor: valid.textColor,
     cycleSeconds: valid.cycleSeconds,
+    gradientStyle: valid.gradientStyle,
+    renderDurationSeconds,
   };
 };
 
@@ -395,8 +465,13 @@ export const renderTimerVideo = async ({
   }
 
   const validVideo = validateVideoOptions(videoOptions);
+  const renderDurationSeconds = Math.min(
+    MAX_DURATION_SECONDS,
+    validVideo.totalSeconds + END_HOLD_SECONDS,
+  );
+
   buildAudioSpec({
-    totalSeconds: validVideo.totalSeconds,
+    totalSeconds: renderDurationSeconds,
     audioProfileId: videoOptions.audioProfileId,
     includeEndChime: videoOptions.includeEndChime,
     customAudioPath: videoOptions.customAudioPath,
@@ -426,6 +501,7 @@ export const renderTimerVideo = async ({
       colorStart: videoOptions.colorStart,
       colorEnd: videoOptions.colorEnd,
       breathPatternId: videoOptions.breathPatternId,
+      gradientStyle: videoOptions.gradientStyle,
       width: videoOptions.width,
       height: videoOptions.height,
       fps: videoOptions.fps,
@@ -458,7 +534,7 @@ export const renderTimerVideo = async ({
 
     await runFfmpegImpl(pass2.args, {
       ffmpegPath,
-      totalDurationSeconds: validVideo.totalSeconds,
+      totalDurationSeconds: pass2.renderDurationSeconds,
       signal,
       onProgress:
         typeof onProgress === 'function'
@@ -477,6 +553,8 @@ export const renderTimerVideo = async ({
       fontPath: resolvedFontPath,
       textColor: pass2.textColor,
       cycleSeconds: pass2.cycleSeconds,
+      gradientStyle: pass2.gradientStyle,
+      renderDurationSeconds: pass2.renderDurationSeconds,
     };
   } finally {
     await fs.unlink(tempCyclePath).catch(() => {});
